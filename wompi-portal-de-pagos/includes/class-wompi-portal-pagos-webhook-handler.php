@@ -43,8 +43,8 @@ class Wompi_Portal_Pagos_Webhook_Handler {
 			// Process only the necessary fields from the webhook response
 			if ( isset( $response->data->transaction ) && isset( $response->event ) ) {
 
-				// Log the processed transaction and event
-				WompiPortalPagos_Logger::log('Webhook transaction: ' . wp_json_encode( $response->data->transaction ));
+				// Log only the event here. The transaction is NOT logged before the
+				// checksum is validated, and it is masked when logged (see mask_transaction).
 				WompiPortalPagos_Logger::log('Webhook event: ' . wp_json_encode( $response->event ));
 
 				// Process the webhook with the specific data
@@ -83,11 +83,24 @@ class Wompi_Portal_Pagos_Webhook_Handler {
 	 */
 	public function process_webhook_payment($response) {
 		$data = $response->data;
-		// Validate response checksum
-		if ($this->is_valid_checksum($response)) {
+		// Validate response checksum. A malformed payload (e.g. missing signature)
+		// makes is_valid_checksum throw; handle it as an invalid request (400)
+		// instead of letting it become an unhandled fatal error.
+		try {
+			$checksum_valid = $this->is_valid_checksum($response);
+		} catch (\Throwable $e) {
+			WompiPortalPagos_Logger::log('TRANSACTION Invalid checksum (malformed payload)');
+			status_header(400);
+			return;
+		}
+
+		if ($checksum_valid) {
 			// Validate transaction response
 			if (isset($data->transaction)) {
 				$transaction = $data->transaction;
+				// Log the transaction only after the checksum is valid, and masked to
+				// avoid storing sensitive card data (bin, last_four, exp_month, exp_year).
+				WompiPortalPagos_Logger::log('Webhook transaction: ' . wp_json_encode($this->mask_transaction($transaction)));
 				$order       = new WC_Order($transaction->reference);
 				if ($this->is_payment_valid($order, $transaction)) {
 					// Update order data
@@ -197,6 +210,56 @@ class Wompi_Portal_Pagos_Webhook_Handler {
 	}
 
 	/**
+	 * Return a masked copy of the transaction safe for logging.
+	 *
+	 * Sensitive card data (BIN, last four, expiration) must never reach the logs.
+	 * A deep copy is returned so the original transaction object is left untouched
+	 * for the downstream payment validation and order update logic.
+	 *
+	 * @param  object $transaction
+	 * @return object
+	 */
+	private function mask_transaction($transaction) {
+		// Deep copy to avoid mutating the original object.
+		$encoded = wp_json_encode($transaction);
+
+		// If encoding failed, do not silently return null (which would discard the
+		// log entry). Log the failure and return an explicit error indicator.
+		if (false === $encoded) {
+			WompiPortalPagos_Logger::log('Could not encode transaction for masked logging');
+			return (object) array('masking_error' => 'transaction could not be encoded');
+		}
+
+		$masked = json_decode($encoded);
+
+		if (!is_object($masked)) {
+			return (object) array('masking_error' => 'transaction could not be decoded');
+		}
+
+		$sensitive_keys = array('bin', 'last_four', 'exp_month', 'exp_year', 'name', 'card_holder');
+
+		// Card data typically lives under payment_method.extra, but we also scrub
+		// the top level defensively in case the structure changes.
+		$targets = array($masked);
+		if (isset($masked->payment_method) && is_object($masked->payment_method)) {
+			$targets[] = $masked->payment_method;
+			if (isset($masked->payment_method->extra) && is_object($masked->payment_method->extra)) {
+				$targets[] = $masked->payment_method->extra;
+			}
+		}
+
+		foreach ($targets as $target) {
+			foreach ($sensitive_keys as $key) {
+				if (isset($target->{$key})) {
+					$target->{$key} = '***';
+				}
+			}
+		}
+
+		return $masked;
+	}
+
+	/**
 	 * Validate response checksum according with https://docs.wompi.co/docs/en/eventos#seguridad
 	 *
 	 * @param  $response
@@ -205,6 +268,19 @@ class Wompi_Portal_Pagos_Webhook_Handler {
 	 */
 	private function is_valid_checksum($response) {
 		try {
+			// Guard the expected structure before touching it. A malformed payload
+			// (missing signature, properties not iterable, no checksum) is simply an
+			// invalid checksum, not a fatal condition.
+			if (!isset($response->signature)
+				|| !is_object($response->signature)
+				|| !isset($response->signature->properties)
+				|| !is_array($response->signature->properties)
+				|| !isset($response->signature->checksum)
+				|| !isset($response->data)) {
+				WompiPortalPagos_Logger::log('Invalid webhook signature structure');
+				return false;
+			}
+
 			$toHash = '';
 			//concatenate properties
 			$properties = $response->signature->properties;
@@ -225,8 +301,10 @@ class Wompi_Portal_Pagos_Webhook_Handler {
 			} else {
 				$toHash .= Wompi_Portal_Pagos_Main::get_setting('event_secret_key', '');
 			}
-			return hash('sha256', $toHash) === $response->signature->checksum;
-		} catch (\Exception $e) {
+			return hash_equals(hash('sha256', $toHash), (string) $response->signature->checksum);
+		} catch (\Throwable $e) {
+			// Catch both Exception and Error (PHP 8: accessing a property on a
+			// missing/absent signature throws an Error, not an Exception).
 			WompiPortalPagos_Logger::log('Exception while validating checksum: ' . $e->getMessage());
 			throw $e;
 		}

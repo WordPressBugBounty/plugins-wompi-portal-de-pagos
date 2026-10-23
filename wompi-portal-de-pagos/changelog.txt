@@ -1,5 +1,11 @@
 *** Changelog ***
 
+2026-10-23 - versión 3.2.1
+* Security - Se compara el checksum del webhook con hash_equals (tiempo constante) para evitar ataques de temporización
+* Security - Se deja de registrar datos de tarjeta (bin, last_four, exp_month, exp_year) en los logs; la transacción se registra solo tras validar el checksum y con los campos sensibles enmascarados
+* Security - Se endurece el manejo de webhooks malformados (validación de estructura de firma y captura de errores) para evitar fallos no controlados
+* Updated - Se sube la versión mínima de PHP soportada a 8.2 (Requires PHP) por el incidente de seguridad PHP2Shell
+
 2026-05-19 - versión 3.2.0
 * Updated - Se actualiza la versión del plugin a 3.2.0
 * Updated - Se actualiza el Stable tag en readme.txt a 3.2.0
