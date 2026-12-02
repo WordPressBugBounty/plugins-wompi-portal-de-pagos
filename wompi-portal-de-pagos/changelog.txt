@@ -1,5 +1,9 @@
 *** Changelog ***
 
+2026-11-05 - versión 3.2.2
+* Updated - Se actualiza el logo de Wompi en el checkout clásico (wompi-logo.png) y en el checkout de bloques (wompi-logo-principal.svg) con el nuevo diseño de marca
+* Updated - Se ajusta el contenedor del logo en el checkout de bloques a 200 x 63 px
+
 2026-10-23 - versión 3.2.1
 * Security - Se compara el checksum del webhook con hash_equals (tiempo constante) para evitar ataques de temporización
 * Security - Se deja de registrar datos de tarjeta (bin, last_four, exp_month, exp_year) en los logs; la transacción se registra solo tras validar el checksum y con los campos sensibles enmascarados

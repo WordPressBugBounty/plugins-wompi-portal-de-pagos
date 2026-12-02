@@ -5,7 +5,7 @@ defined( 'ABSPATH' ) || exit;
 Plugin Name: Wompi Portal de Pagos
 Plugin URI: https://docs.wompi.co/
 Description: Wompi Portal de Pagos para WooCommerce.
-Version: 3.2.1
+Version: 3.2.2
 Author: Wompi
 Author URI: https://wompi.co/
 Domain Path: /languages

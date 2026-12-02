@@ -18,8 +18,8 @@ const Content        = () => {
 			{
 				className: 'wc-block-payment-method__image-container', style: {
 					alignItems: 'center',
-					height: '75px',
-					width: '100px',
+					height: '63px',
+					width: '200px',
 				}
 			},
 			Object(window.wp.element.createElement)(
